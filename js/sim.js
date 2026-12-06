@@ -229,11 +229,11 @@ export function simulate(runId = "nominal") {
         p.z = MAG_Z;
       } else if (p.state === "carried") {
         p.x = ROT_X - ARM_R * Math.cos(theta);
-        p.y = Y_PLATE + 0.022 + 0.024 * Math.sin(theta);
+        p.y = Y_PLATE + 0.006;
         p.z = MAG_Z + ARM_R * Math.sin(theta);
       } else if (p.state === "pedestal") {
         p.x = TRANS_X;
-        p.y = Y_PLATE + 0.046;
+        p.y = Y_PLATE + 0.006;
         p.z = MAG_Z;
       }
     }

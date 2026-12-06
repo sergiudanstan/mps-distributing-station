@@ -152,10 +152,10 @@ async function init() {
   if (cupGrp) S.swivelPivot.attach(cupGrp);
 
   // Pusher 1A moving chrome rod
-  const rodGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.065, 16);
+  const rodGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.085, 16);
   rodGeo.rotateZ(Math.PI / 2);
   S.pusherRod = new THREE.Mesh(rodGeo, new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 }));
-  S.pusherRod.position.set(L.CYL_X + 0.145, L.CYL_Y, L.MAG_Z);
+  S.pusherRod.position.set(L.CYL_X + 0.155, L.CYL_Y, L.MAG_Z);
   scene.add(S.pusherRod);
 
   // 8 animated workpiece pucks cloned from puck_proto
@@ -171,13 +171,13 @@ async function init() {
     }
   }
 
-  // 3D stack light indicator rings beside stack_pf1
+  // 3D stack light indicator rings centered on stack_pf1
   const makeLamp = (yOff, hex) => {
     const m = new THREE.Mesh(
       new THREE.CylinderGeometry(0.017, 0.017, 0.022, 20),
       new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.1, transparent: true, opacity: 0.85 })
     );
-    m.position.set(0.51, yOff, -0.24);
+    m.position.set(0.51, yOff, -0.234);
     scene.add(m);
     return m;
   };
@@ -435,7 +435,7 @@ function applyFrame(f) {
 
   // Kinematics
   if (S.swivelPivot) S.swivelPivot.rotation.y = f.rot2a * Math.PI;
-  if (S.pusherRod) S.pusherRod.position.x = L.CYL_X + 0.145 + f.cyl1a * 0.055;
+  if (S.pusherRod) S.pusherRod.position.x = L.CYL_X + 0.155 + f.cyl1a * 0.055;
 
   // Workpieces
   for (let i = 0; i < S.pucks.length; i++) {

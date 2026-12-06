@@ -30,6 +30,14 @@ def box_mesh(extents, center, mat):
     return m
 
 
+def cyl_mesh(radius, height, center, mat, sections=32):
+    m = trimesh.creation.cylinder(radius=radius, height=height, sections=sections)
+    m.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [1, 0, 0]))
+    m.apply_translation(center)
+    m.visual = trimesh.visual.TextureVisuals(material=mat)
+    return m
+
+
 def load_glb(name: str) -> trimesh.Scene:
     p = PARTS_DIR / name / f"{name}.glb"
     return trimesh.load(p, force="scene")
@@ -75,6 +83,11 @@ def build():
     TRANS_X = ROT_X + 0.115 # +0.135
     ARM_Y = Y_PLATE + 0.036 + 0.056  # 0.117
 
+    alu_dark = make_mat("riser_dark", [62, 68, 76, 255], metallic=0.75, roughness=0.4)
+    alu_light = make_mat("alu_light", [200, 206, 214, 255], metallic=0.85, roughness=0.32)
+    alu_blue = make_mat("festo_blue", [18, 108, 184, 255], metallic=0.25, roughness=0.38)
+    din_mat = make_mat("din_rail", [175, 182, 190, 255], metallic=0.85, roughness=0.3)
+
     # 1. Machine Table & MPS Slotted Profile Plate
     add_part(asm, "profile_table_40", [0.0, 0.0, 0.0], prefix="table")
     add_part(asm, "mps_profile_plate_700x350", [-0.14, 0.0, -0.02], prefix="mps_plate")
@@ -92,26 +105,30 @@ def build():
     add_part(asm, "flow_control_elbow_v2_G1-8-6", [CYL_X + 0.015, CYL_Y + 0.022, MAG_Z], prefix="fc_1a_r")
     add_part(asm, "flow_control_elbow_v2_G1-8-6", [CYL_X + 0.125, CYL_Y + 0.022, MAG_Z], prefix="fc_1a_f")
 
-    # 4. Semi-rotary Actuator 2A (-MM2) centered at ROT_X + Swivel Arm + Vacuum Cup 3V4 + Transfer Pedestal
-    alu_dark = make_mat("riser_dark", [62, 68, 76, 255], metallic=0.75, roughness=0.4)
-    riser = box_mesh([0.115, 0.036, 0.110], [ROT_X, Y_PLATE + 0.018, MAG_Z], alu_dark)
+    # 4. Semi-rotary Actuator 2A (-MM2) centered at ROT_X + Swivel Arm + Vacuum Cup 3V4 + Low-profile Transfer Nest
+    riser = box_mesh([0.125, 0.036, 0.115], [ROT_X, Y_PLATE + 0.018, MAG_Z], alu_dark)
     asm.add_geometry(riser, node_name="rot_riser__body")
 
     add_part(asm, "kit_rotary_actuator_vane_small", [ROT_X, Y_PLATE + 0.036, MAG_Z], prefix="rot_2a")
     add_part(asm, "swivel_arm_180", [ROT_X, ARM_Y, MAG_Z], prefix="swivel_arm")
     add_part(asm, "kit_vacuum_cup_small", [PICK_X, ARM_Y - 0.068, MAG_Z], prefix="vac_cup_3v4")
-    add_part(asm, "transfer_pedestal_D40", [TRANS_X, Y_PLATE, MAG_Z], prefix="transfer_pedestal")
 
-    # End-position microswitches LS1 & LS2 on rot_riser flanks + Optical sensor (-BG5)
-    add_part(asm, "kit_photoelectric_sensor_limit_switch_small", [ROT_X + 0.052, Y_PLATE + 0.036, MAG_Z + 0.042], prefix="ls1")
-    add_part(asm, "kit_photoelectric_sensor_limit_switch_small", [ROT_X - 0.052, Y_PLATE + 0.036, MAG_Z + 0.042], prefix="ls2")
+    # Low-profile machined handover nest at TRANS_X (puck sits at Y_PLATE + 0.006 = 0.031, matching eject tray)
+    asm.add_geometry(box_mesh([0.070, 0.006, 0.070], [TRANS_X, Y_PLATE + 0.003, MAG_Z], alu_dark), node_name="transfer_pedestal__base")
+    asm.add_geometry(box_mesh([0.006, 0.012, 0.056], [TRANS_X + 0.027, Y_PLATE + 0.012, MAG_Z], alu_blue), node_name="transfer_pedestal__stop_x")
+    asm.add_geometry(box_mesh([0.056, 0.010, 0.006], [TRANS_X, Y_PLATE + 0.011, MAG_Z - 0.027], alu_light), node_name="transfer_pedestal__guide_r")
+    asm.add_geometry(box_mesh([0.056, 0.010, 0.006], [TRANS_X, Y_PLATE + 0.011, MAG_Z + 0.027], alu_light), node_name="transfer_pedestal__guide_f")
+
+    # End-position microswitches LS1 & LS2 seated 100% on top of rot_riser + Optical sensor (-BG5)
+    add_part(asm, "kit_photoelectric_sensor_limit_switch_small", [ROT_X + 0.048, Y_PLATE + 0.036, MAG_Z + 0.005], prefix="ls1")
+    add_part(asm, "kit_photoelectric_sensor_limit_switch_small", [ROT_X - 0.048, Y_PLATE + 0.036, MAG_Z + 0.005], prefix="ls2")
     add_part(asm, "kit_photoelectric_sensor_limit_switch_default", [MAG_X + 0.035, Y_PLATE, MAG_Z + 0.065], rot_xyz=(0, 180, 0), prefix="opt_part")
 
-    # 5. Vacuum Ejector 3V2 + Silencer 3V3 + Pressure Switch 3A
-    EJECT_X, EJECT_Z = 0.02, -0.145
+    # 5. Vacuum Ejector 3V2 + Silencer 3V3 + Pressure Switch 3A (all completely inside mps_plate Z >= -0.198)
+    EJECT_X, EJECT_Z = 0.02, -0.128
     add_part(asm, "kit_vacuum_generator_ejector_small", [EJECT_X, Y_PLATE, EJECT_Z], scale=0.60, prefix="vac_ejector_3v2")
-    add_part(asm, "silencer_v2_G1-8", [EJECT_X + 0.105, Y_PLATE + 0.015, EJECT_Z], rot_xyz=(0, 0, -90), prefix="vac_silencer_3v3")
-    add_part(asm, "kit_pressure_transducer_switch_small", [EJECT_X - 0.110, Y_PLATE, EJECT_Z + 0.015], prefix="vac_switch_3a")
+    add_part(asm, "silencer_v2_G1-8", [EJECT_X + 0.098, Y_PLATE + 0.020, EJECT_Z], rot_xyz=(0, 0, -90), prefix="vac_silencer_3v3")
+    add_part(asm, "kit_pressure_transducer_switch_small", [EJECT_X - 0.105, Y_PLATE, EJECT_Z + 0.005], prefix="vac_switch_3a")
 
     # 6. FRL (0Z1) + ISO 15407-1 Valve Manifold (-QM0) with 1V1, 2V1, 3V1 + Blank Plate
     FRL_X, FRL_Z = -0.40, 0.115
@@ -126,14 +143,15 @@ def build():
     add_part(asm, "silencer_v2_G1-4", [MAN_X + 0.082, Y_PLATE + 0.020, MAN_Z - 0.012], rot_xyz=(0, 0, -90), prefix="man_sil_3")
     add_part(asm, "silencer_v2_G1-4", [MAN_X + 0.082, Y_PLATE + 0.020, MAN_Z + 0.012], rot_xyz=(0, 0, -90), prefix="man_sil_5")
 
-    # 7. PLC Rack (-KF1), DIN rail, PSU, MCB, Terminal Strip, Operator Buttons, E-Stop, Stack Light
+    # 7. PLC Rack (-KF1), grounded DIN rail (Z=0.111) + PSU, MCB, Terminal Strip (Z=0.115), Buttons, E-Stop, Stack Light
     PLC_X, PLC_Z = 0.41, -0.05
     add_part(asm, "kit_plc_rack_default", [PLC_X, 0.0, PLC_Z], prefix="plc_kf1")
-    din_mat = make_mat("din_rail", [175, 182, 190, 255], metallic=0.85, roughness=0.3)
-    asm.add_geometry(box_mesh([0.27, 0.035, 0.008], [0.39, 0.025, 0.085], din_mat), node_name="din_rail_ctrl__rail")
+    asm.add_geometry(box_mesh([0.26, 0.035, 0.008], [0.39, 0.0455, 0.111], din_mat), node_name="din_rail_ctrl__rail")
+    asm.add_geometry(box_mesh([0.016, 0.045, 0.020], [0.27, 0.0225, 0.111], alu_dark), node_name="din_rail_ctrl__foot_l")
+    asm.add_geometry(box_mesh([0.016, 0.045, 0.020], [0.51, 0.0225, 0.111], alu_dark), node_name="din_rail_ctrl__foot_r")
     add_part(asm, "psu_24v_2.5A", [0.32, 0.048, 0.115], prefix="psu_tb1")
     add_part(asm, "mcb_C6", [0.28, 0.046, 0.115], prefix="mcb_fc1")
-    add_part(asm, "terminal_strip_2x12", [0.43, 0.024, 0.105], prefix="xd1")
+    add_part(asm, "terminal_strip_2x12", [0.43, 0.024, 0.115], prefix="xd1")
     add_part(asm, "button_station_2", [0.34, 0.0, 0.25], prefix="buttons_sf2")
     add_part(asm, "estop_station_1", [0.47, 0.0, 0.25], prefix="estop_sf1")
     add_part(asm, "stack_light_3", [0.51, 0.0, -0.24], prefix="stack_pf1")
@@ -169,66 +187,68 @@ def build():
         "tubes": {
             "T00": [
                 [FRL_X + 0.042, Y_PLATE + 0.078, FRL_Z],
-                [FRL_X + 0.085, Y_PLATE + 0.032, FRL_Z],
-                [MAN_X - 0.068, Y_PLATE + 0.024, MAN_Z],
+                [FRL_X + 0.068, Y_PLATE + 0.024, FRL_Z],
+                [MAN_X - 0.062, Y_PLATE + 0.024, MAN_Z],
             ],
             "T01": [
-                [st_x[0], Y_PLATE + 0.024, MAN_Z - 0.024],
-                [st_x[0] - 0.07, Y_PLATE + 0.012, 0.05],
-                [CYL_X + 0.015, CYL_Y + 0.038, MAG_Z],
+                [st_x[0] - 0.004, Y_PLATE + 0.024, MAN_Z - 0.028],
+                [st_x[0] - 0.075, Y_PLATE + 0.008, 0.040],
+                [CYL_X + 0.018, CYL_Y + 0.042, MAG_Z],
             ],
             "T02": [
-                [st_x[0], Y_PLATE + 0.024, MAN_Z - 0.024],
-                [st_x[0] - 0.02, Y_PLATE + 0.012, 0.05],
-                [CYL_X + 0.125, CYL_Y + 0.038, MAG_Z],
+                [st_x[0] + 0.004, Y_PLATE + 0.024, MAN_Z - 0.028],
+                [st_x[0] - 0.025, Y_PLATE + 0.008, 0.045],
+                [CYL_X + 0.128, CYL_Y + 0.042, MAG_Z],
             ],
             "T03": [
-                [st_x[1], Y_PLATE + 0.024, MAN_Z - 0.024],
-                [-0.08, Y_PLATE + 0.012, 0.055],
-                [ROT_X - 0.018, Y_PLATE + 0.060, MAG_Z + 0.028],
+                [st_x[1] - 0.004, Y_PLATE + 0.024, MAN_Z - 0.028],
+                [-0.085, Y_PLATE + 0.008, 0.055],
+                [ROT_X - 0.016, Y_PLATE + 0.056, MAG_Z + 0.030],
             ],
             "T04": [
-                [st_x[1], Y_PLATE + 0.024, MAN_Z - 0.024],
-                [-0.03, Y_PLATE + 0.012, 0.055],
-                [ROT_X + 0.018, Y_PLATE + 0.060, MAG_Z + 0.028],
+                [st_x[1] + 0.004, Y_PLATE + 0.024, MAN_Z - 0.028],
+                [-0.035, Y_PLATE + 0.008, 0.055],
+                [ROT_X + 0.016, Y_PLATE + 0.056, MAG_Z + 0.030],
             ],
             "T05": [
-                [st_x[2], Y_PLATE + 0.024, MAN_Z - 0.024],
-                [-0.10, Y_PLATE + 0.012, -0.09],
-                [EJECT_X - 0.035, Y_PLATE + 0.020, EJECT_Z],
+                [st_x[2], Y_PLATE + 0.024, MAN_Z - 0.028],
+                [-0.100, Y_PLATE + 0.008, -0.085],
+                [EJECT_X - 0.035, Y_PLATE + 0.022, EJECT_Z],
             ],
-            "T06_start": [EJECT_X, Y_PLATE + 0.032, EJECT_Z + 0.012],
+            "T06_start": [EJECT_X, Y_PLATE + 0.038, EJECT_Z + 0.012],
             "T07": [
-                [EJECT_X - 0.025, Y_PLATE + 0.020, EJECT_Z + 0.015],
-                [EJECT_X - 0.095, Y_PLATE + 0.018, EJECT_Z + 0.015],
+                [EJECT_X - 0.045, Y_PLATE + 0.022, EJECT_Z + 0.005],
+                [EJECT_X - 0.095, Y_PLATE + 0.022, EJECT_Z + 0.005],
             ],
         },
         "cables": {
             "W_MAN": [
-                [MAN_X + 0.055, Y_PLATE + 0.020, MAN_Z],
-                [0.18, 0.012, 0.115],
-                [PLC_X - 0.12, 0.030, PLC_Z + 0.04],
+                [MAN_X + 0.055, Y_PLATE + 0.016, MAN_Z],
+                [0.18, Y_PLATE + 0.004, 0.115],
+                [0.24, 0.004, 0.08],
+                [PLC_X - 0.13, 0.024, PLC_Z + 0.04],
             ],
             "W_BTN": [
-                [0.34, 0.018, 0.21],
-                [0.36, 0.012, 0.14],
-                [PLC_X, 0.020, PLC_Z + 0.06],
+                [0.34, 0.012, 0.19],
+                [0.34, 0.004, 0.13],
+                [PLC_X, 0.012, PLC_Z + 0.06],
             ],
             "W_ESTOP": [
-                [0.47, 0.018, 0.21],
-                [0.47, 0.012, 0.12],
-                [PLC_X + 0.08, 0.020, PLC_Z + 0.06],
+                [0.47, 0.012, 0.214],
+                [0.47, 0.004, 0.14],
+                [PLC_X + 0.06, 0.012, PLC_Z + 0.06],
             ],
             "W_STACK": [
-                [0.51, 0.018, -0.22],
-                [0.48, 0.012, -0.14],
-                [PLC_X + 0.08, 0.020, PLC_Z - 0.05],
+                [0.51, 0.012, -0.200],
+                [0.51, 0.004, -0.14],
+                [PLC_X + 0.08, 0.012, PLC_Z - 0.06],
             ],
             "W_SENS": [
-                [CYL_X + 0.065, CYL_Y + 0.020, MAG_Z + 0.015],
-                [-0.08, Y_PLATE + 0.010, -0.10],
-                [0.18, 0.012, -0.10],
-                [PLC_X - 0.12, 0.030, PLC_Z - 0.04],
+                [CYL_X + 0.065, CYL_Y + 0.018, MAG_Z + 0.015],
+                [-0.08, Y_PLATE + 0.004, -0.09],
+                [0.18, Y_PLATE + 0.004, -0.09],
+                [0.24, 0.004, -0.08],
+                [PLC_X - 0.13, 0.024, PLC_Z - 0.04],
             ],
         },
     }
