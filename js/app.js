@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/OrbitControls.js";
 import { GLTFLoader } from "three/addons/GLTFLoader.js";
-import { PLC_IO, STEPS, PLC_PROGRAM, RUNS, PARTS, QUIZ, VALVES } from "./data.js";
+import { PLC_IO, STEPS, PLC_PROGRAM, RUNS, PARTS, QUIZ } from "./data.js";
 import { simulate, FRAME_DT } from "./sim.js";
 import { createIso, pidSvg } from "./iso.js";
 
@@ -16,7 +16,7 @@ const COL = {
   blow: 0xfb923c,
   sig: 0x4ade80,
   p24: 0xfacc15,
-  cable: 0x2b2f36,
+  cable: 0x242830,
 };
 
 const S = {
@@ -40,6 +40,7 @@ const S = {
   cables: [],
   t06Mesh: null,
   swivelPivot: null,
+  cupSlide: null,
   pusherRod: null,
   pucks: [],
   lampMeshes: {},
@@ -50,15 +51,15 @@ const canvas = $("c3d");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.toneMappingExposure = 1.15;
 
 const scene = new THREE.Scene();
-scene.add(new THREE.HemisphereLight(0xfff4ea, 0x2a221c, 1.15));
-const sun = new THREE.DirectionalLight(0xffffff, 1.8);
-sun.position.set(1.8, 3.2, 2.4);
+scene.add(new THREE.HemisphereLight(0xfff5ec, 0x2c241e, 1.35));
+const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+sun.position.set(1.8, 3.4, 2.4);
 scene.add(sun);
-const fill = new THREE.DirectionalLight(0xdbeafe, 0.7);
-fill.position.set(-2.0, 1.5, -1.8);
+const fill = new THREE.DirectionalLight(0xdbeafe, 0.85);
+fill.position.set(-2.2, 1.6, -1.8);
 scene.add(fill);
 scene.add(new THREE.GridHelper(3.0, 30, 0x3a322c, 0x27211d));
 
@@ -77,20 +78,20 @@ new ResizeObserver(() => {
 
 function makeTubeMesh(pts, radius, colorHex) {
   const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
-  const geo = new THREE.TubeGeometry(curve, 24, radius, 10, false);
-  const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.4, metalness: 0.1 });
+  const geo = new THREE.TubeGeometry(curve, 28, radius, 10, false);
+  const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.38, metalness: 0.1 });
   const mesh = new THREE.Mesh(geo, mat);
   scene.add(mesh);
   return mesh;
 }
 
 const PRESETS = {
-  overview: { label: "Overview", pos: [0.65, 0.62, 0.92], target: [0.02, 0.06, 0.0] },
-  mag: { label: "Magazine & 1A", pos: [-0.36, 0.34, 0.34], target: [-0.22, 0.08, -0.02] },
-  changer: { label: "Changer & 2A", pos: [0.06, 0.32, 0.34], target: [0.02, 0.09, -0.02] },
-  valves: { label: "Valves & FRL", pos: [-0.32, 0.32, 0.48], target: [-0.28, 0.06, 0.11] },
-  plc: { label: "PLC & Panel", pos: [0.68, 0.40, 0.45], target: [0.40, 0.08, 0.04] },
-  top: { label: "Top", pos: [0.0, 1.15, 0.01], target: [0.0, 0.05, 0.0] },
+  overview: { label: "Overview", pos: [0.58, 0.62, 0.96], target: [0.02, 0.06, 0.02] },
+  mag: { label: "Magazine & 1A", pos: [-0.32, 0.34, 0.42], target: [-0.26, 0.09, 0.02] },
+  changer: { label: "Changer & Chute", pos: [0.06, 0.32, 0.44], target: [0.02, 0.08, 0.08] },
+  valves: { label: "Valves & FRL", pos: [-0.30, 0.34, 0.04], target: [-0.26, 0.07, -0.125] },
+  plc: { label: "PLC & Panel", pos: [0.68, 0.40, 0.46], target: [0.40, 0.07, 0.02] },
+  top: { label: "Top", pos: [0.0, 1.18, 0.02], target: [0.0, 0.05, 0.02] },
 };
 
 function setPreset(id) {
@@ -135,8 +136,7 @@ async function init() {
   // Record base centroids for explode slider
   for (const [inst, grp] of S.instGroups) {
     const box = new THREE.Box3().setFromObject(grp);
-    const c = box.getCenter(new THREE.Vector3());
-    grp.userData.centroid = c;
+    grp.userData.centroid = box.getCenter(new THREE.Vector3());
     grp.userData.basePos = grp.position.clone();
   }
 
@@ -146,16 +146,29 @@ async function init() {
   S.swivelPivot.position.set(L.ROT_X, L.ARM_Y, L.MAG_Z);
   scene.add(S.swivelPivot);
 
+  const shaftGrp = S.instGroups.get("rot_2a_shaft");
   const armGrp = S.instGroups.get("swivel_arm");
-  const cupGrp = S.instGroups.get("vac_cup_3v4");
+  if (shaftGrp) S.swivelPivot.attach(shaftGrp);
   if (armGrp) S.swivelPivot.attach(armGrp);
-  if (cupGrp) S.swivelPivot.attach(cupGrp);
 
-  // Pusher 1A moving chrome rod
-  const rodGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.085, 16);
+  // Compliant vertical slide group for suction cup 3V4 inside swivelPivot
+  S.cupSlide = new THREE.Group();
+  S.swivelPivot.add(S.cupSlide);
+  const cupGrp = S.instGroups.get("vac_cup_3v4");
+  if (cupGrp) S.cupSlide.attach(cupGrp);
+
+  // Pusher 1A moving chrome rod + machined pusher shoe
+  S.pusherRod = new THREE.Group();
+  const rodGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.090, 16);
   rodGeo.rotateZ(Math.PI / 2);
-  S.pusherRod = new THREE.Mesh(rodGeo, new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 }));
-  S.pusherRod.position.set(L.CYL_X + 0.155, L.CYL_Y, L.MAG_Z);
+  const rodMesh = new THREE.Mesh(rodGeo, new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.92, roughness: 0.16 }));
+  const shoeMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.008, 0.020, 0.028),
+    new THREE.MeshStandardMaterial({ color: 0x3b424d, metalness: 0.7, roughness: 0.35 })
+  );
+  shoeMesh.position.set(0.045, 0.005, 0);
+  S.pusherRod.add(rodMesh, shoeMesh);
+  S.pusherRod.position.set(L.CYL_X + 0.162, L.CYL_Y, L.MAG_Z);
   scene.add(S.pusherRod);
 
   // 8 animated workpiece pucks cloned from puck_proto
@@ -177,7 +190,7 @@ async function init() {
       new THREE.CylinderGeometry(0.017, 0.017, 0.022, 20),
       new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.1, transparent: true, opacity: 0.85 })
     );
-    m.position.set(0.51, yOff, -0.234);
+    m.position.set(L.STACK_X, yOff, L.STACK_Z);
     scene.add(m);
     return m;
   };
@@ -187,7 +200,7 @@ async function init() {
     r: makeLamp(0.175, 0xff5c5c),
   };
 
-  // Pneumatic tubes (T00..T05, T07) + electrical cables
+  // Static pneumatic tubes (T00..T05, T07) + electrical cables
   for (const [id, pts] of Object.entries(ports.tubes)) {
     if (id === "T06_start") continue;
     S.tubes[id] = makeTubeMesh(pts, 0.0028, COL.vent);
@@ -198,8 +211,14 @@ async function init() {
     S.cables.push(makeTubeMesh(pts, 0.0026, COL.cable));
   }
 
-  // Dynamic vacuum tube T06
-  S.t06Mesh = makeTubeMesh([ports.tubes.T06_start, [L.ROT_X, L.ARM_Y + 0.05, L.MAG_Z], [L.PICK_X, L.ARM_Y + 0.014, L.MAG_Z]], 0.0024, COL.vent);
+  // Dynamic vacuum tube T06 (from vac_tblock collet -> moving suction cup top blue collet)
+  S.t06Mesh = makeTubeMesh(
+    [ports.tubes.T06_start, [L.ROT_X + 0.04, L.ARM_Y + 0.07, L.MAG_Z - 0.05], [L.PICK_X, L.CUP_REST_Y + 0.068, L.MAG_Z]],
+    0.0024,
+    COL.vent
+  );
+  S.t06Mesh.userData.inst = "line:T06";
+  S.pickMeshes.push(S.t06Mesh);
 
   // ISO 1219 & P&ID
   S.iso = createIso($("iso"), { onPick: (inst) => selectPart(inst) });
@@ -233,10 +252,11 @@ function setupUI() {
   });
   $("pidClose").addEventListener("click", () => { $("pid").classList.add("hidden"); $("tPid").classList.remove("on"); });
 
+  const skipExplode = new Set(["table", "mps_plate", "swivel_arm", "vac_cup_3v4", "rot_2a_shaft"]);
   $("explode").addEventListener("input", (e) => {
     S.explode = parseFloat(e.target.value);
     for (const [inst, grp] of S.instGroups) {
-      if (inst === "table" || inst === "mps_plate" || inst === "swivel_arm" || inst === "vac_cup_3v4") continue;
+      if (skipExplode.has(inst)) continue;
       const dir = grp.userData.centroid.clone().setY(Math.max(0.05, grp.userData.centroid.y)).normalize();
       grp.position.copy(grp.userData.basePos).addScaledVector(dir, S.explode * 0.16);
     }
@@ -320,7 +340,6 @@ function loadRun(runId) {
 
 function selectPart(inst) {
   if (!inst) return;
-  // Map 3D valve instances to v1/v2/v3
   const map = { valve_1v1: "v1", valve_2v1: "v2", valve_3v1: "v3" };
   const key = map[inst] || inst;
   S.sel = key;
@@ -433,36 +452,42 @@ function loop(now) {
 function applyFrame(f) {
   const L = S.ports.layout;
 
-  // Kinematics
+  // Kinematics: cushioned 180 deg swivel + compliant vertical suction cup stroke + 1A pusher rod
   if (S.swivelPivot) S.swivelPivot.rotation.y = f.rot2a * Math.PI;
-  if (S.pusherRod) S.pusherRod.position.x = L.CYL_X + 0.155 + f.cyl1a * 0.055;
+  if (S.cupSlide) S.cupSlide.position.y = f.cupZ;
+  if (S.pusherRod) S.pusherRod.position.x = L.CYL_X + 0.162 + f.cyl1a * 0.068;
 
-  // Workpieces
+  // Workpieces (including gravity drop & 7 deg chute tilt)
   for (let i = 0; i < S.pucks.length; i++) {
     const p = f.pucks[i];
     const m = S.pucks[i];
     if (!p || !m) continue;
     m.visible = p.state !== "done";
     m.position.set(p.x, p.y, p.z);
+    m.rotation.set(p.rotX || 0, 0, 0);
   }
 
-  // Dynamic vacuum tube T06 following swivel arm tip
+  // Dynamic vacuum tube T06 from vac_tblock front collet -> moving suction cup top blue collet
   if (S.t06Mesh) {
     const theta = f.rot2a * Math.PI;
     const cupX = L.ROT_X - L.ARM_R * Math.cos(theta);
     const cupZ = L.MAG_Z + L.ARM_R * Math.sin(theta);
+    const cupTopY = L.CUP_REST_Y + 0.068 + f.cupZ;
+    const start = S.ports.tubes.T06_start;
     const pts = [
-      S.ports.tubes.T06_start,
-      [(S.ports.tubes.T06_start[0] + cupX) * 0.5, L.ARM_Y + 0.065, (S.ports.tubes.T06_start[2] + cupZ) * 0.5 - 0.02],
-      [cupX, L.ARM_Y + 0.014, cupZ],
+      start,
+      [start[0], start[1] + 0.045, start[2] + 0.035],
+      [(start[0] + cupX) * 0.5, L.ARM_Y + 0.088, (start[2] + cupZ) * 0.5 - 0.015],
+      [cupX, cupTopY + 0.025, cupZ],
+      [cupX, cupTopY, cupZ],
     ];
     const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
     S.t06Mesh.geometry.dispose();
-    S.t06Mesh.geometry = new THREE.TubeGeometry(curve, 20, 0.0024, 8, false);
+    S.t06Mesh.geometry = new THREE.TubeGeometry(curve, 24, 0.0024, 8, false);
     const st = f.lines.T06;
     S.t06Mesh.material.color.setHex(S.air ? (COL[st] || COL.vent) : COL.vent);
     S.t06Mesh.material.emissive.setHex(S.air && st === "blow" ? COL.blow : 0x000000);
-    S.t06Mesh.material.emissiveIntensity = 0.6;
+    S.t06Mesh.material.emissiveIntensity = 0.65;
   }
 
   // Static pneumatic tubes colouring
