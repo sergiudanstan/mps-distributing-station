@@ -1,12 +1,44 @@
 # MPS Distributing Station — FESTO MSD Exp 5 & FabKit pneumatics
 
+[![CI](https://github.com/sergiudanstan/mps-distributing-station/actions/workflows/ci.yml/badge.svg)](https://github.com/sergiudanstan/mps-distributing-station/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/sergiudanstan/mps-distributing-station)](https://github.com/sergiudanstan/mps-distributing-station/releases)
+
+**[Open the interactive simulator](https://sergiudanstan.github.io/mps-distributing-station/)** · [Quick start](#quick-start) · [Simulation runs](#runs) · [Credits and limits](#credits-and-limits)
+
 Interactive browser demo of the **FESTO MPS Distributing Station** (Philadelphia University Mechatronics Systems Design Lab — Experiment 5) built with real **FabKit** 3D library components (`fabkit.dev/components`, `fabkit.dev/catalog`, and FabKit M1): a 8-workpiece **stacking magazine**, **pusher cylinder 1A** (ISO 15552 Ø32 × 50), **180° semi-rotary vane actuator 2A** carrying a **Venturi vacuum suction cup 3V4** (`3V2` ejector + `3A` vacuum switch), **ISO 15407-1 valve manifold (`-QM0`)** fed by a 6.0 bar FRL (`0Z1`), and **Siemens S7-300 PLC (`-KF1`)** with 17 digital I/O channels (`9 DI / 8 DO`).
 
 **Live:** https://sergiudanstan.github.io/mps-distributing-station/
 
 **Engineering Report PDF:** [`docs/FabKit_MPS_Distributing_machine_report.pdf`](./docs/FabKit_MPS_Distributing_machine_report.pdf)
 
-Locally: open `Open demo.command` (macOS), or run `python3 -m http.server 8799 --bind 127.0.0.1` in this folder and visit http://127.0.0.1:8799/. Tests: `node tests/run.mjs`.
+## Quick start
+
+Requires a browser with WebGL; no PLC or pneumatic hardware is required. Serve the existing static files locally:
+
+```sh
+python3 -m http.server 8799 --bind 127.0.0.1
+```
+
+Open [http://127.0.0.1:8799/](http://127.0.0.1:8799/) or use `Open demo.command` on macOS. Select the nominal run or a fault scenario and inspect the simulated I/O, pneumatic schematic and 3D motion.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Scenario input] --> B[Simulation state machine]
+    B --> C[Simulated I/O and sequence]
+    B --> D[Pneumatic diagram]
+    B --> E[3D station viewer]
+    F[Node.js deterministic tests] --> B
+```
+
+## Verification
+
+```sh
+npm test
+```
+
+The five deterministic tests cover nominal distribution, empty magazine, vacuum leak, swapped-tube fault and simulated E-stop. They validate model behavior only, not a physical emergency-stop circuit or controller.
+
 
 ## Runs
 
@@ -49,4 +81,8 @@ From FabKit M1: `profile_table_40`, `cylinder_foot_iso15552_32`, `reed_sensor_sl
 
 ## Credits and limits
 
+**Educational browser model only.** The simulated PLC listing, state machine, faults, emergency stop and cycle metrics are teaching examples, not verified machine-control software, safety functions, conformity assessment or commissioning instructions. Do not deploy the listing to a physical PLC based on this demo. All numerical results are simulation values.
+
 FabKit M1 machine model and FabKit catalogue parts: © FabKit, https://fabkit.dev, CC BY 4.0. Reference experiment: Philadelphia University — Mechatronics Systems Design Lab, Experiment 5 (`MSD_Exp5.pdf`). Code in this repository: MIT.
+
+Three.js vendor modules: copyright Three.js Authors; MIT (license header retained). FESTO, Siemens and FabKit names identify the reference components; this project is not a manufacturer endorsement.
